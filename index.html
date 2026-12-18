@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube Uploader</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root {
+    --bg: #0f0f10; --panel: #1a1a1c; --panel2: #232326; --line: #333338;
+    --text: #f1f1f1; --muted: #9a9aa2; --accent: #ff3b3b; --ok: #3ecf8e; --warn: #f5b041;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 18px; margin: 0; display: flex; gap: 10px; align-items: center; }
+  header h1 .dot { width: 14px; height: 14px; border-radius: 4px; background: var(--accent); }
+  main { max-width: 1100px; margin: 24px auto; padding: 0 24px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 14px; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 26px; text-align: center;
+    cursor: pointer; transition: .15s; background: var(--panel2); position: relative; min-height: 150px;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #2a1c1c; }
+  .drop .big { font-size: 16px; font-weight: 600; }
+  .drop .small { color: var(--muted); font-size: 13px; }
+  .drop video, .drop img { max-width: 100%; max-height: 240px; border-radius: 8px; display: block; }
+  .drop .clear { position: absolute; top: 8px; right: 8px; background: #000a; color: #fff; border: 0;
+    border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .meta.warn { color: var(--warn); }
+  .stack > * + * { margin-top: 18px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .count { float: right; font-size: 12px; }
+  input[type=text], input[type=datetime-local], textarea, select {
+    width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px; font: inherit; }
+  textarea { min-height: 140px; resize: vertical; }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg label { flex: 1; margin: 0; text-align: center; padding: 9px 0; cursor: pointer; color: var(--text);
+    background: var(--panel2); border-right: 1px solid var(--line); font-size: 14px; }
+  .seg label:last-child { border-right: 0; }
+  .seg input { display: none; }
+  .seg input:checked + span { color: #fff; font-weight: 600; }
+  .seg label:has(input:checked) { background: var(--accent); }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin-bottom: 0; }
+  button.primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+    padding: 12px 18px; font: inherit; font-weight: 600; cursor: pointer; width: 100%; }
+  button.primary:disabled { opacity: .4; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  .bar { height: 10px; background: var(--panel2); border-radius: 99px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .status { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 1.4em; }
+  .status.ok { color: var(--ok); } .status.err { color: var(--accent); }
+  .full { grid-column: 1 / -1; }
+  .setup { display: none; }
+  .setup.show { display: block; }
+  .setup code { background: var(--panel2); padding: 2px 6px; border-radius: 4px; }
+  .user { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+  a { color: #6ab0ff; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="dot"></span>YouTube Uploader</h1>
+  <div class="user">
+    <span id="authState">Not signed in</span>
+    <button class="ghost" id="settingsBtn" title="Change OAuth client ID">⚙</button>
+    <button class="ghost" id="signInBtn">Sign in with Google</button>
+  </div>
+</header>
+
+<main>
+  <section class="card full setup" id="setup">
+    <h2>One-time setup</h2>
+    <p>Paste your Google OAuth <b>Web client ID</b> (see README.md for how to create one). It is stored only in this browser.</p>
+    <div class="row">
+      <input type="text" id="clientId" placeholder="1234567890-abc123.apps.googleusercontent.com">
+      <button class="primary" id="saveClientId" style="width:auto">Save</button>
+    </div>
+    <p class="hint">Authorized JavaScript origin must match this page's address: <code id="originHint"></code></p>
+  </section>
+
+  <!-- Left: files -->
+  <section class="card stack">
+    <div>
+      <h2>Video</h2>
+      <div class="drop" id="videoDrop">
+        <div class="big">Drop video here</div>
+        <div class="small">or click to choose · MP4, MOV, MKV, WebM…</div>
+      </div>
+      <input type="file" id="videoInput" accept="video/*" hidden>
+      <div class="meta" id="videoMeta"></div>
+    </div>
+    <div>
+      <h2>Thumbnail</h2>
+      <div class="drop" id="thumbDrop">
+        <div class="big">Drop thumbnail here</div>
+        <div class="small">JPG or PNG · 1280×720 recommended · under 2 MB</div>
+      </div>
+      <input type="file" id="thumbInput" accept="image/jpeg,image/png" hidden>
+      <div class="meta" id="thumbMeta"></div>
+    </div>
+  </section>
+
+  <!-- Right: details -->
+  <section class="card stack">
+    <h2>Details</h2>
+    <div>
+      <label>Title <span class="count" id="titleCount">0/100</span></label>
+      <input type="text" id="title" maxlength="100" placeholder="Add a title that describes your video">
+    </div>
+    <div>
+      <label>Description <span class="count" id="descCount">0/5000</span></label>
+      <textarea id="description" maxlength="5000" placeholder="Tell viewers about your video"></textarea>
+    </div>
+    <div>
+      <label>Tags <span class="hint">(comma separated)</span></label>
+      <input type="text" id="tags" placeholder="sermon, worship, church">
+    </div>
+    <div class="row">
+      <div>
+        <label>Category</label>
+        <select id="category">
+          <option value="22">People &amp; Blogs</option>
+          <option value="29">Nonprofits &amp; Activism</option>
+          <option value="27">Education</option>
+          <option value="10">Music</option>
+          <option value="24">Entertainment</option>
+          <option value="25">News &amp; Politics</option>
+          <option value="26">Howto &amp; Style</option>
+          <option value="28">Science &amp; Technology</option>
+          <option value="1">Film &amp; Animation</option>
+          <option value="17">Sports</option>
+          <option value="19">Travel &amp; Events</option>
+          <option value="20">Gaming</option>
+          <option value="23">Comedy</option>
+        </select>
+      </div>
+      <div>
+        <label>Audience</label>
+        <select id="kids">
+          <option value="false">Not made for kids</option>
+          <option value="true">Made for kids</option>
+        </select>
+      </div>
+    </div>
+    <div>
+      <label>Visibility</label>
+      <div class="seg">
+        <label><input type="radio" name="privacy" value="private" checked><span>Private</span></label>
+        <label><input type="radio" name="privacy" value="unlisted"><span>Unlisted</span></label>
+        <label><input type="radio" name="privacy" value="public"><span>Public</span></label>
+        <label><input type="radio" name="privacy" value="schedule"><span>Schedule</span></label>
+      </div>
+    </div>
+    <div id="scheduleWrap" style="display:none">
+      <label>Publish at (your local time)</label>
+      <input type="datetime-local" id="publishAt">
+    </div>
+    <label class="check"><input type="checkbox" id="notify" checked> Notify subscribers</label>
+  </section>
+
+  <section class="card full">
+    <button class="primary" id="uploadBtn" disabled>Upload to YouTube</button>
+    <div style="margin-top:16px" class="bar"><div id="bar"></div></div>
+    <div class="status" id="status">Sign in and add a video to get started.</div>
+  </section>
+</main>
+
+<script>
+const SCOPES = 'https://www.googleapis.com/auth/youtube.upload';
+const $ = id => document.getElementById(id);
+let videoFile = null, thumbFile = null, accessToken = null, tokenExpiry = 0, tokenClient = null;
+
+// ---------- Setup / auth ----------
+$('originHint').textContent = location.origin;
+function clientId() { return localStorage.getItem('yt_client_id') || ''; }
+function showSetup(show) { $('setup').classList.toggle('show', show); if (show) $('clientId').value = clientId(); }
+$('settingsBtn').onclick = () => showSetup(!$('setup').classList.contains('show'));
+$('saveClientId').onclick = () => {
+  const v = $('clientId').value.trim();
+  if (!v.endsWith('.apps.googleusercontent.com')) return setStatus('That does not look like an OAuth client ID.', 'err');
+  localStorage.setItem('yt_client_id', v); tokenClient = null; showSetup(false);
+  setStatus('Client ID saved. Now sign in.');
+};
+if (location.protocol === 'file:') setStatus('Open this page via http://localhost (see README) — Google sign-in does not work from file://', 'err');
+if (!clientId()) showSetup(true);
+
+function initTokenClient() {
+  if (!window.google?.accounts?.oauth2) { setStatus('Google sign-in library still loading…'); return null; }
+  return google.accounts.oauth2.initTokenClient({
+    client_id: clientId(), scope: SCOPES,
+    callback: resp => {
+      if (resp.error) return setStatus('Sign-in failed: ' + resp.error, 'err');
+      accessToken = resp.access_token;
+      tokenExpiry = Date.now() + (resp.expires_in - 60) * 1000;
+      $('authState').textContent = 'Signed in ✓';
+      $('signInBtn').textContent = 'Switch account';
+      setStatus('Signed in. Ready when you are.', 'ok');
+      refreshButton();
+      if (pendingAfterAuth) { const f = pendingAfterAuth; pendingAfterAuth = null; f(); }
+    }
+  });
+}
+let pendingAfterAuth = null;
+function signIn(prompt = '') {
+  if (!clientId()) return showSetup(true);
+  tokenClient = tokenClient || initTokenClient();
+  if (tokenClient) tokenClient.requestAccessToken({ prompt });
+}
+$('signInBtn').onclick = () => signIn(accessToken ? 'select_account' : '');
+
+// ---------- Drop zones ----------
+function setupDrop(zoneId, inputId, onFile) {
+  const zone = $(zoneId), input = $(inputId);
+  zone.onclick = e => { if (!e.target.classList.contains('clear')) input.click(); };
+  input.onchange = () => input.files[0] && onFile(input.files[0]);
+  zone.ondragover = e => { e.preventDefault(); zone.classList.add('over'); };
+  zone.ondragleave = () => zone.classList.remove('over');
+  zone.ondrop = e => { e.preventDefault(); zone.classList.remove('over'); e.dataTransfer.files[0] && onFile(e.dataTransfer.files[0]); };
+}
+const fmtSize = b => b > 1e9 ? (b/1e9).toFixed(2)+' GB' : b > 1e6 ? (b/1e6).toFixed(1)+' MB' : (b/1e3).toFixed(0)+' KB';
+const defaultZone = {
+  videoDrop: '<div class="big">Drop video here</div><div class="small">or click to choose · MP4, MOV, MKV, WebM…</div>',
+  thumbDrop: '<div class="big">Drop thumbnail here</div><div class="small">JPG or PNG · 1280×720 recommended · under 2 MB</div>'
+};
+function clearBtn(zoneId, reset) {
+  const b = document.createElement('button'); b.className = 'clear'; b.textContent = 'Remove';
+  b.onclick = e => { e.stopPropagation(); reset(); $(zoneId).innerHTML = defaultZone[zoneId]; refreshButton(); };
+  $(zoneId).appendChild(b);
+}
+
+setupDrop('videoDrop', 'videoInput', file => {
+  if (!file.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|avi|m4v|mpg|mpeg|wmv|flv|3gp)$/i.test(file.name))
+    return setStatus('That file is not a video.', 'err');
+  videoFile = file;
+  const url = URL.createObjectURL(file);
+  $('videoDrop').innerHTML = `<video src="${url}" controls muted></video>`;
+  clearBtn('videoDrop', () => { videoFile = null; $('videoMeta').textContent = ''; $('videoInput').value = ''; });
+  $('videoMeta').textContent = `${file.name} · ${fmtSize(file.size)}`;
+  if (!$('title').value) { $('title').value = file.name.replace(/\.[^.]+$/, '').slice(0, 100); updateCounts(); }
+  refreshButton();
+});
+
+setupDrop('thumbDrop', 'thumbInput', file => {
+  if (!/^image\/(jpeg|png)$/.test(file.type)) return setStatus('Thumbnail must be a JPG or PNG.', 'err');
+  thumbFile = file;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const warns = [];
+    if (file.size > 2 * 1024 * 1024) warns.push('over 2 MB — YouTube will reject it');
+    if (Math.abs(img.width / img.height - 16/9) > 0.02) warns.push('not 16:9');
+    if (img.width < 640) warns.push('narrower than 640px');
+    const m = $('thumbMeta');
+    m.textContent = `${file.name} · ${img.width}×${img.height} · ${fmtSize(file.size)}` + (warns.length ? '  ⚠ ' + warns.join(', ') : '');
+    m.className = 'meta' + (warns.length ? ' warn' : '');
+  };
+  img.src = url;
+  $('thumbDrop').innerHTML = `<img src="${url}" alt="thumbnail">`;
+  clearBtn('thumbDrop', () => { thumbFile = null; $('thumbMeta').textContent = ''; $('thumbInput').value = ''; });
+});
+
+// ---------- Form ----------
+function updateCounts() {
+  $('titleCount').textContent = $('title').value.length + '/100';
+  $('descCount').textContent = $('description').value.length + '/5000';
+}
+$('title').oninput = () => { updateCounts(); refreshButton(); };
+$('description').oninput = updateCounts;
+document.querySelectorAll('input[name=privacy]').forEach(r => r.onchange = () => {
+  $('scheduleWrap').style.display = privacy() === 'schedule' ? 'block' : 'none';
+});
+const privacy = () => document.querySelector('input[name=privacy]:checked').value;
+
+function refreshButton() {
+  $('uploadBtn').disabled = !(videoFile && $('title').value.trim()) || uploading;
+  $('uploadBtn').textContent = accessToken ? 'Upload to YouTube' : 'Sign in & upload';
+}
+function setStatus(msg, cls = '', html = false) {
+  const s = $('status'); s.className = 'status ' + cls;
+  html ? (s.innerHTML = msg) : (s.textContent = msg);
+}
+const setBar = pct => $('bar').style.width = pct + '%';
+
+// ---------- Upload ----------
+let uploading = false;
+$('uploadBtn').onclick = () => {
+  if (!accessToken || Date.now() > tokenExpiry) { pendingAfterAuth = startUpload; signIn(); return; }
+  startUpload();
+};
+
+async function startUpload() {
+  const title = $('title').value.trim();
+  if (/[<>]/.test(title)) return setStatus('Titles cannot contain < or >.', 'err');
+  const tags = $('tags').value.split(',').map(t => t.trim()).filter(Boolean);
+  const p = privacy();
+  const status = { privacyStatus: p === 'schedule' ? 'private' : p, selfDeclaredMadeForKids: $('kids').value === 'true' };
+  if (p === 'schedule') {
+    const when = $('publishAt').value;
+    if (!when) return setStatus('Choose a publish date/time.', 'err');
+    const d = new Date(when);
+    if (d <= new Date()) return setStatus('Scheduled time must be in the future.', 'err');
+    status.publishAt = d.toISOString();
+  }
+  const metadata = {
+    snippet: { title, description: $('description').value, tags, categoryId: $('category').value },
+    status
+  };
+
+  uploading = true; refreshButton(); setBar(0);
+  try {
+    setStatus('Starting upload…');
+    const uploadUrl = await startResumable(metadata);
+    const video = await putVideo(uploadUrl);
+    const link = `https://youtu.be/${video.id}`;
+    let thumbMsg = '';
+    if (thumbFile) {
+      setStatus('Video uploaded. Setting thumbnail…');
+      try { await setThumbnail(video.id); thumbMsg = ' Thumbnail set.'; }
+      catch (e) { thumbMsg = ` <span style="color:var(--warn)">Thumbnail failed: ${escapeHtml(e.message)}</span>`; }
+    }
+    setStatus(`✓ Done! <a href="${link}" target="_blank">${link}</a> · <a href="https://studio.youtube.com/video/${video.id}/edit" target="_blank">Open in Studio</a>.${thumbMsg}`, 'ok', true);
+  } catch (e) {
+    setStatus('Upload failed: ' + e.message, 'err');
+  } finally {
+    uploading = false; refreshButton();
+  }
+}
+
+async function startResumable(metadata) {
+  const params = new URLSearchParams({ uploadType: 'resumable', part: 'snippet,status',
+    notifySubscribers: $('notify').checked ? 'true' : 'false' });
+  const res = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?' + params, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + accessToken,
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Length': String(videoFile.size),
+      'X-Upload-Content-Type': videoFile.type || 'application/octet-stream'
+    },
+    body: JSON.stringify(metadata)
+  });
+  if (!res.ok) throw new Error(await apiError(res));
+  const loc = res.headers.get('Location');
+  if (!loc) throw new Error('YouTube did not return an upload URL.');
+  return loc;
+}
+
+function putVideo(url) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const t0 = Date.now();
+    xhr.open('PUT', url);
+    xhr.setRequestHeader('Authorization', 'Bearer ' + accessToken);
+    xhr.setRequestHeader('Content-Type', videoFile.type || 'application/octet-stream');
+    xhr.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      const pct = e.loaded / e.total * 100; setBar(pct);
+      const rate = e.loaded / ((Date.now() - t0) / 1000);
+      const eta = rate > 0 ? Math.round((e.total - e.loaded) / rate) : 0;
+      setStatus(`Uploading… ${pct.toFixed(1)}% · ${fmtSize(e.loaded)} of ${fmtSize(e.total)} · ${fmtSize(rate)}/s · ~${fmtEta(eta)} left`);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) { setBar(100); resolve(JSON.parse(xhr.responseText)); }
+      else reject(new Error(parseErr(xhr.responseText) || 'HTTP ' + xhr.status));
+    };
+    xhr.onerror = () => reject(new Error('Network error during upload.'));
+    xhr.send(videoFile);
+  });
+}
+
+async function setThumbnail(videoId) {
+  const res = await fetch('https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=' + encodeURIComponent(videoId), {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': thumbFile.type },
+    body: thumbFile
+  });
+  if (!res.ok) throw new Error(await apiError(res));
+}
+
+async function apiError(res) { return parseErr(await res.text()) || 'HTTP ' + res.status; }
+function parseErr(text) { try { return JSON.parse(text).error.message; } catch { return ''; } }
+function fmtEta(s) { return s >= 3600 ? Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m' : s >= 60 ? Math.floor(s/60)+'m '+(s%60)+'s' : s+'s'; }
+function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+window.addEventListener('beforeunload', e => { if (uploading) { e.preventDefault(); e.returnValue = ''; } });
+refreshButton();
+</script>
+</body>
+</html>
